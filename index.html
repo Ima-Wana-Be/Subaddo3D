@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Subaddo Pyramid</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#14161B" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Subaddo" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Subaddo Pyramid" />
+  <meta property="og:description" content="Hexagon pyramid logic puzzle. Each triangle links three cells where two numbers add or subtract to make the third." />
+  <meta property="og:image" content="icon-512.png" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #14161B; }
+    body { display: flex; align-items: flex-start; justify-content: center; }
+    #root { width: 100%; }
+    /* Spinner shown until React mounts */
+    #splash {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: #14161B; gap: 18px; transition: opacity .3s;
+    }
+    #splash svg { animation: spin 1.1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #splash p { color: #9aa1ad; font-family: system-ui, sans-serif; font-size: 14px; letter-spacing: .05em; }
+  </style>
+</head>
+<body>
+  <div id="splash">
+    <svg width="38" height="38" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+      <circle cx="19" cy="19" r="16" stroke="#333a46" stroke-width="4"/>
+      <path d="M19 3 a16 16 0 0 1 16 16" stroke="#E89A3C" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <p>Loading Subaddo…</p>
+  </div>
+  <div id="root"></div>
+
+  <!-- React 18 UMD — cached by service worker after first load -->
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+
+  <!-- App -->
+  <script>
+(function(){"use strict";
+const{useState,useMemo,useEffect,useRef,useCallback}=React;
+"use strict";
+/* ============================================================
+   SUBADDO PYRAMID — generator with guaranteed unique solutions
+   ============================================================ */
+// ---------- Board structure ----------
+const ROWS = 8;
+const grid = [];
+const cellRC = [];
+{
+    let idx = 0;
+    for (let r = 0; r < ROWS; r++) {
+        const row = [];
+        for (let c = 0; c <= r; c++) {
+            row.push(idx);
+            cellRC.push({ r, c });
+            idx++;
+        }
+        grid.push(row);
+    }
+}
+const N = cellRC.length; // 36
+const rowLines = grid.map((r) => r.slice());
+const leftDiags = [];
+for (let c = 0; c < ROWS; c++) {
+    const l = [];
+    for (let r = c; r < ROWS; r++)
+        l.push(grid[r][c]);
+    leftDiags.push(l);
+}
+const rightDiags = [];
+for (let d = 0; d < ROWS; d++) {
+    const l = [];
+    for (let r = d; r < ROWS; r++)
+        l.push(grid[r][r - d]);
+    rightDiags.push(l);
+}
+const allLines = [...rowLines, ...leftDiags, ...rightDiags];
+const peers = Array.from({ length: N }, () => new Set());
+for (const line of allLines)
+    for (const a of line)
+        for (const b of line)
+            if (a !== b)
+                peers[a].add(b);
+const peersArr = peers.map((s) => [...s]);
+// each non-left-edge cell is the "right child" of one triangle, forced to sum/diff of parent+sibling
+const meta = cellRC.map(({ r, c }) => c >= 1 ? { free: false, parent: grid[r - 1][c - 1], sib: grid[r][c - 1] } : { free: true });
+const triples = [];
+for (let r = 0; r < ROWS - 1; r++)
+    for (let c = 0; c <= r; c++)
+        triples.push([grid[r][c], grid[r + 1][c], grid[r + 1][c + 1]]);
+const order = Array.from({ length: N }, (_, i) => i); // row-major solve order
+const shuffle = (a) => {
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = (Math.random() * (i + 1)) | 0;
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+};
+// ---------- Engine ----------
+function generateSolution() {
+    const val = new Array(N).fill(0);
+    const ok = (i, v) => {
+        for (const p of peersArr[i])
+            if (val[p] === v)
+                return false;
+        return true;
+    };
+    function rec(k) {
+        if (k === N)
+            return true;
+        const i = order[k], m = meta[i];
+        let cands;
+        if (m.free)
+            cands = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        else {
+            const a = val[m.parent], b = val[m.sib], s = a + b, d = Math.abs(a - b);
+            cands = (s === d ? [s] : [s, d]).filter((v) => v >= 1 && v <= 12);
+            shuffle(cands);
+        }
+        for (const v of cands) {
+            if (ok(i, v)) {
+                val[i] = v;
+                if (rec(k + 1))
+                    return true;
+                val[i] = 0;
+            }
+        }
+        return false;
+    }
+    return rec(0) ? val : null;
+}
+function countSolutions(givens, cap = 2, budget = 400000) {
+    const val = new Array(N).fill(0);
+    for (let i = 0; i < N; i++)
+        if (givens[i])
+            val[i] = givens[i];
+    let count = 0, nodes = 0, over = false;
+    const ok = (i, v) => {
+        for (const p of peersArr[i])
+            if (val[p] === v)
+                return false;
+        return true;
+    };
+    function rec(k) {
+        if (over || count >= cap)
+            return;
+        if (k === N) {
+            count++;
+            return;
+        }
+        const i = order[k];
+        if (givens[i]) {
+            const m = meta[i];
+            if (!m.free) {
+                const a = val[m.parent], b = val[m.sib];
+                if (val[i] !== a + b && val[i] !== Math.abs(a - b))
+                    return;
+            }
+            rec(k + 1);
+            return;
+        }
+        if (++nodes > budget) {
+            over = true;
+            return;
+        }
+        const m = meta[i];
+        let cands;
+        if (m.free)
+            cands = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        else {
+            const a = val[m.parent], b = val[m.sib], s = a + b, d = Math.abs(a - b);
+            cands = (s === d ? [s] : [s, d]).filter((v) => v >= 1 && v <= 12);
+        }
+        for (const v of cands) {
+            if (ok(i, v)) {
+                val[i] = v;
+                rec(k + 1);
+                val[i] = 0;
+                if (count >= cap || over)
+                    return;
+            }
+        }
+    }
+    rec(0);
+    return { count, over };
+}
+function makePuzzle(target) {
+    let sol = null, t = 0;
+    while (!sol && t < 60) {
+        sol = generateSolution();
+        t++;
+    }
+    const givens = sol.slice();
+    let clues = N;
+    for (const i of shuffle(Array.from({ length: N }, (_, k) => k))) {
+        if (clues <= target)
+            break;
+        const saved = givens[i];
+        givens[i] = 0;
+        const { count, over } = countSolutions(givens, 2);
+        if (!over && count === 1)
+            clues--;
+        else
+            givens[i] = saved;
+    }
+    return { givens, solution: sol, clues };
+}
+// first solution consistent with a set of givens (used when importing clue-only codes)
+function solveOne(givens) {
+    const val = new Array(N).fill(0);
+    for (let i = 0; i < N; i++)
+        if (givens[i])
+            val[i] = givens[i];
+    const ok = (i, v) => {
+        for (const p of peersArr[i])
+            if (val[p] === v)
+                return false;
+        return true;
+    };
+    function rec(k) {
+        if (k === N)
+            return true;
+        const i = order[k];
+        if (givens[i]) {
+            const m = meta[i];
+            if (!m.free) {
+                const a = val[m.parent], b = val[m.sib];
+                if (val[i] !== a + b && val[i] !== Math.abs(a - b))
+                    return false;
+            }
+            return rec(k + 1);
+        }
+        const m = meta[i];
+        let cands;
+        if (m.free)
+            cands = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        else {
+            const a = val[m.parent], b = val[m.sib], s = a + b, d = Math.abs(a - b);
+            cands = (s === d ? [s] : [s, d]).filter((v) => v >= 1 && v <= 12);
+        }
+        for (const v of cands) {
+            if (ok(i, v)) {
+                val[i] = v;
+                if (rec(k + 1))
+                    return true;
+                val[i] = 0;
+            }
+        }
+        return false;
+    }
+    return rec(0) ? val : null;
+}
+// ---------- Import / export codec ----------
+const CODE_PREFIX = "SUBADDO1:";
+function decodeCode(text) {
+    let s = (text || "").trim();
+    if (s.startsWith(CODE_PREFIX))
+        s = s.slice(CODE_PREFIX.length);
+    const payload = JSON.parse(atob(s));
+    if (!Array.isArray(payload.cells) || payload.cells.length !== N)
+        throw new Error("malformed");
+    return payload;
+}
+// ---------- Difficulty range (exact clue count) ----------
+const MIN_CLUES = 6;
+const MAX_CLUES = 30;
+function describe(clues) {
+    if (clues >= 27)
+        return "Gentle";
+    if (clues >= 22)
+        return "Easy";
+    if (clues >= 17)
+        return "Medium";
+    if (clues >= 12)
+        return "Hard";
+    return "Expert";
+}
+// ---------- Geometry (tight packing, small triangles) ----------
+const R = 1, DX = 1.92, DY = 2.46;
+const TRI_W = 0.34; // half-width of the orange connector
+const pos = cellRC.map(({ r, c }) => ({ x: (c - r / 2) * DX, y: r * DY }));
+function hexPoints(cx, cy) {
+    const pts = [];
+    for (let k = 0; k < 6; k++) {
+        const a = (Math.PI / 180) * (60 * k - 90);
+        pts.push(`${(cx + R * Math.cos(a)).toFixed(3)},${(cy + R * Math.sin(a)).toFixed(3)}`);
+    }
+    return pts.join(" ");
+}
+// each triangle fills the gap between a parent's bottom point and its two children's top points
+const triMarkers = [];
+for (let r = 0; r < ROWS - 1; r++)
+    for (let c = 0; c <= r; c++) {
+        const p = grid[r][c];
+        triMarkers.push({ x: pos[p].x, apexY: pos[p].y + R, baseY: pos[p].y + DY - R });
+    }
+const xs = pos.map((p) => p.x), ys = pos.map((p) => p.y);
+const minX = Math.min(...xs) - R - 0.4;
+const maxX = Math.max(...xs) + R + 0.4;
+const minY = Math.min(...ys) - R - 0.4;
+const maxY = Math.max(...ys) + R + 0.55;
+const VIEWBOX = `${minX} ${minY} ${maxX - minX} ${maxY - minY}`;
+// ---------- Colors ----------
+const C = {
+    ink: "#14161B",
+    ink2: "#1B1E26",
+    ink3: "#222732",
+    line: "#333a46",
+    bone: "#EDE4CE",
+    paper: "#FBFAF4",
+    amber: "#E89A3C",
+    amber2: "#F4BA63",
+    cyan: "#3FC2D6",
+    cyanDeep: "#0E6E7A",
+    red: "#E5544E",
+    text: "#ECEEF2",
+    muted: "#9aa1ad",
+};
+// ============================================================
+function App() {
+    var _a;
+    const [clueTarget, setClueTarget] = useState(18);
+    const [puzzle, setPuzzle] = useState(null);
+    const [board, setBoard] = useState([]);
+    const [selected, setSelected] = useState(null);
+    const [notesMode, setNotesMode] = useState(false);
+    const [generating, setGenerating] = useState(false);
+    const [showSolution, setShowSolution] = useState(false);
+    const [message, setMessage] = useState(null);
+    const [wrongFlash, setWrongFlash] = useState(new Set());
+    const [ioMode, setIoMode] = useState(null); // null | 'export' | 'import'
+    const [exportText, setExportText] = useState("");
+    const [importText, setImportText] = useState("");
+    const [ioMsg, setIoMsg] = useState(null);
+    const pendingRef = useRef({ digit: null, timer: null });
+    const initBoard = (givens) => givens.map((v) => ({ value: v || 0, notes: [], given: !!v }));
+    const newPuzzle = useCallback((target) => {
+        setGenerating(true);
+        setMessage(null);
+        setSelected(null);
+        setWrongFlash(new Set());
+        setShowSolution(false);
+        // defer so the "Building…" state can paint
+        setTimeout(() => {
+            const pz = makePuzzle(target);
+            setPuzzle(pz);
+            setBoard(initBoard(pz.givens));
+            setGenerating(false);
+            if (pz.clues !== target)
+                setMessage({ t: "muted", x: `Closest unique puzzle uses ${pz.clues} clues.` });
+        }, 25);
+    }, []);
+    useEffect(() => { newPuzzle(18); }, [newPuzzle]);
+    // ---- conflicts ----
+    const conflicts = useMemo(() => {
+        const bad = new Set();
+        if (!board.length)
+            return bad;
+        for (const line of allLines) {
+            const seen = {};
+            for (const i of line) {
+                const v = board[i].value;
+                if (v)
+                    (seen[v] || (seen[v] = [])).push(i);
+            }
+            for (const k in seen)
+                if (seen[k].length > 1)
+                    seen[k].forEach((i) => bad.add(i));
+        }
+        for (const [p, l, rr] of triples) {
+            const a = board[p].value, b = board[l].value, c = board[rr].value;
+            if (a && b && c) {
+                const mx = Math.max(a, b, c);
+                if (mx !== a + b + c - mx) {
+                    bad.add(p);
+                    bad.add(l);
+                    bad.add(rr);
+                }
+            }
+        }
+        return bad;
+    }, [board]);
+    const filledCount = useMemo(() => board.reduce((n, c) => n + (c.value ? 1 : 0), 0), [board]);
+    const solved = board.length === N && filledCount === N && conflicts.size === 0;
+    // ---- editing ----
+    const applyValue = (cell, n) => {
+        setBoard((prev) => {
+            const b = prev.map((c) => (Object.assign(Object.assign({}, c), { notes: c.notes.slice() })));
+            if (b[cell].value === n) {
+                b[cell].value = 0;
+                return b;
+            }
+            b[cell].value = n;
+            b[cell].notes = [];
+            for (const p of peersArr[cell])
+                b[p].notes = b[p].notes.filter((x) => x !== n);
+            return b;
+        });
+    };
+    const toggleNote = (cell, n) => {
+        setBoard((prev) => {
+            const b = prev.map((c) => (Object.assign(Object.assign({}, c), { notes: c.notes.slice() })));
+            if (b[cell].value)
+                return b;
+            const idx = b[cell].notes.indexOf(n);
+            if (idx >= 0)
+                b[cell].notes.splice(idx, 1);
+            else
+                b[cell].notes.push(n);
+            b[cell].notes.sort((a, z) => a - z);
+            return b;
+        });
+    };
+    const eraseCell = (cell) => {
+        setBoard((prev) => {
+            const b = prev.map((c) => (Object.assign(Object.assign({}, c), { notes: c.notes.slice() })));
+            b[cell].value = 0;
+            b[cell].notes = [];
+            return b;
+        });
+    };
+    const handleNum = (n) => {
+        if (selected == null || !board.length)
+            return;
+        const cell = board[selected];
+        if (cell.given)
+            return;
+        setMessage(null);
+        if (wrongFlash.size)
+            setWrongFlash(new Set());
+        if (notesMode)
+            toggleNote(selected, n);
+        else
+            applyValue(selected, n);
+    };
+    const selectCell = (i) => {
+        setSelected((s) => (s === i ? null : i));
+    };
+    // ---- keyboard ----
+    const commitDigit = useCallback((n) => { if (n >= 1 && n <= 12)
+        handleNum(n); }, [selected, board, notesMode, wrongFlash]);
+    useEffect(() => {
+        const onKey = (e) => {
+            const p = pendingRef.current;
+            if (e.key >= "0" && e.key <= "9") {
+                const d = Number(e.key);
+                if (p.digit === 1 && (d === 0 || d === 1 || d === 2)) {
+                    clearTimeout(p.timer);
+                    p.digit = null;
+                    commitDigit(10 + d);
+                    return;
+                }
+                if (p.digit != null) {
+                    clearTimeout(p.timer);
+                    commitDigit(p.digit);
+                    p.digit = null;
+                }
+                if (d === 1) {
+                    p.digit = 1;
+                    p.timer = setTimeout(() => { commitDigit(1); p.digit = null; }, 380);
+                }
+                else if (d >= 2)
+                    commitDigit(d);
+                return;
+            }
+            if (e.key === "Backspace" || e.key === "Delete") {
+                if (selected != null && board[selected] && !board[selected].given)
+                    eraseCell(selected);
+            }
+            else if (e.key.toLowerCase() === "n")
+                setNotesMode((m) => !m);
+            else if (selected != null) {
+                const { r, c } = cellRC[selected];
+                let nr = r, nc = c;
+                if (e.key === "ArrowUp") {
+                    nr = r - 1;
+                    nc = Math.min(c, nr);
+                }
+                else if (e.key === "ArrowDown") {
+                    nr = r + 1;
+                    nc = Math.min(c, nr);
+                }
+                else if (e.key === "ArrowLeft")
+                    nc = c - 1;
+                else if (e.key === "ArrowRight")
+                    nc = c + 1;
+                else
+                    return;
+                if (nr >= 0 && nr < ROWS && nc >= 0 && nc <= nr)
+                    setSelected(grid[nr][nc]);
+                e.preventDefault();
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [selected, board, commitDigit]);
+    // ---- actions ----
+    const checkBoard = () => {
+        if (!puzzle)
+            return;
+        const wrong = new Set();
+        board.forEach((c, i) => {
+            if (c.value && !c.given && c.value !== puzzle.solution[i])
+                wrong.add(i);
+        });
+        setWrongFlash(wrong);
+        if (wrong.size === 0)
+            setMessage(filledCount === N ? { t: "ok", x: "Solved — every entry is correct." } : { t: "ok", x: "So far so good. No wrong entries yet." });
+        else
+            setMessage({ t: "warn", x: `${wrong.size} entr${wrong.size === 1 ? "y is" : "ies are"} wrong (shown in red).` });
+    };
+    const toggleSolution = () => {
+        if (!puzzle)
+            return;
+        setShowSolution((s) => !s);
+        setMessage(null);
+    };
+    const resetEntries = () => {
+        if (!puzzle)
+            return;
+        setBoard(initBoard(puzzle.givens));
+        setSelected(null);
+        setWrongFlash(new Set());
+        setMessage(null);
+    };
+    const openExport = () => {
+        var _a;
+        if (!puzzle)
+            return;
+        const payload = {
+            v: 1,
+            clues: puzzle.clues,
+            solution: puzzle.solution,
+            cells: board.map((c) => ({ g: c.given ? 1 : 0, v: c.value || 0, n: c.notes })),
+        };
+        const code = CODE_PREFIX + btoa(JSON.stringify(payload));
+        setExportText(code);
+        setImportText("");
+        setIoMode("export");
+        setIoMsg(null);
+        if ((_a = navigator.clipboard) === null || _a === void 0 ? void 0 : _a.writeText)
+            navigator.clipboard
+                .writeText(code)
+                .then(() => setIoMsg({ t: "ok", x: "Copied to clipboard." }))
+                .catch(() => { });
+    };
+    const copyExport = () => {
+        var _a;
+        if ((_a = navigator.clipboard) === null || _a === void 0 ? void 0 : _a.writeText)
+            navigator.clipboard
+                .writeText(exportText)
+                .then(() => setIoMsg({ t: "ok", x: "Copied to clipboard." }))
+                .catch(() => setIoMsg({ t: "warn", x: "Couldn't copy — select the text and copy manually." }));
+        else
+            setIoMsg({ t: "warn", x: "Select the text and copy manually." });
+    };
+    const openImport = () => {
+        setIoMode("import");
+        setImportText("");
+        setIoMsg(null);
+    };
+    const loadImport = () => {
+        try {
+            const p = decodeCode(importText);
+            const clamp = (v) => Math.max(0, Math.min(12, Math.round(v) || 0));
+            const cells = p.cells.map((c) => ({
+                value: clamp(c.v),
+                notes: (Array.isArray(c.n) ? c.n : []).map(Number).filter((n) => n >= 1 && n <= 12),
+                given: !!c.g,
+            }));
+            const givens = cells.map((c) => (c.given ? c.value : 0));
+            let solution = Array.isArray(p.solution) && p.solution.length === N ? p.solution.map(clamp) : null;
+            if (!solution) {
+                solution = solveOne(givens);
+                if (!solution)
+                    throw new Error("unsolvable");
+            }
+            setPuzzle({ givens, solution, clues: givens.filter(Boolean).length });
+            setBoard(cells);
+            setSelected(null);
+            setShowSolution(false);
+            setWrongFlash(new Set());
+            setIoMode(null);
+            setMessage({ t: "ok", x: "Puzzle imported." });
+        }
+        catch (e) {
+            setIoMsg({ t: "warn", x: "That code couldn't be read. Paste the whole thing and try again." });
+        }
+    };
+    // ---- render helpers ----
+    const fontStack = "'Space Grotesk', ui-sans-serif, system-ui, sans-serif";
+    const numStack = "'DM Mono', ui-monospace, 'SF Mono', Menlo, monospace";
+    const btn = (extra = {}) => (Object.assign({ border: `1px solid ${C.line}`, background: C.ink3, color: C.text, borderRadius: 10, padding: "10px 12px", fontSize: 13, fontWeight: 600, letterSpacing: 0.2, cursor: "pointer", fontFamily: fontStack, transition: "transform .06s, background .15s, border-color .15s" }, extra));
+    return (React.createElement("div", { style: {
+            minHeight: "100vh",
+            background: `radial-gradient(120% 90% at 50% -10%, #1d2129 0%, ${C.ink} 55%)`,
+            color: C.text,
+            fontFamily: fontStack,
+            padding: "18px 14px 40px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            boxSizing: "border-box",
+        } },
+        React.createElement("style", null, `
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap');
+        * { -webkit-tap-highlight-color: transparent; }
+        input[type=range]{ accent-color:${C.amber}; }
+        .sbtn:active{ transform: translateY(1px) scale(.99); }
+        .sbtn:hover{ border-color:${C.amber}; }
+        @media (prefers-reduced-motion: reduce){ *{ transition:none!important; } }
+      `),
+        React.createElement("div", { style: { width: "100%", maxWidth: 460 } },
+            React.createElement("header", { style: { marginBottom: 14 } },
+                React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
+                    React.createElement("svg", { width: "22", height: "22", viewBox: "-1 -1 2 2", "aria-hidden": true },
+                        React.createElement("polygon", { points: "0,-0.85 0.8,0.6 -0.8,0.6", fill: C.amber })),
+                    React.createElement("h1", { style: {
+                            margin: 0,
+                            fontSize: 27,
+                            fontWeight: 700,
+                            letterSpacing: 4,
+                            textTransform: "uppercase",
+                        } }, "Subaddo")),
+                React.createElement("p", { style: { margin: "6px 0 0", color: C.muted, fontSize: 13, letterSpacing: 0.3 } }, "Hexagon pyramid logic. Each orange triangle links three cells where two of them add up to the third. No number repeats along a row or a diagonal.")),
+            React.createElement("section", { style: {
+                    background: C.ink2,
+                    border: `1px solid ${C.line}`,
+                    borderRadius: 14,
+                    padding: "14px 14px 16px",
+                    marginBottom: 14,
+                } },
+                React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
+                    React.createElement("span", { style: { fontSize: 12, letterSpacing: 1.5, textTransform: "uppercase", color: C.muted } }, "Clues given"),
+                    React.createElement("span", { style: { fontSize: 13, color: C.amber2, fontWeight: 600 } },
+                        clueTarget,
+                        " \u00B7 ",
+                        describe(clueTarget))),
+                React.createElement("input", { type: "range", min: MIN_CLUES, max: MAX_CLUES, step: 1, value: clueTarget, onChange: (e) => setClueTarget(Number(e.target.value)), style: { width: "100%", marginTop: 10 }, "aria-label": "Number of clues" }),
+                React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 10.5, color: C.muted, marginTop: 2 } },
+                    React.createElement("span", null,
+                        MIN_CLUES,
+                        " \u00B7 harder"),
+                    React.createElement("span", null,
+                        MAX_CLUES,
+                        " \u00B7 easier")),
+                React.createElement("button", { className: "sbtn", onClick: () => newPuzzle(clueTarget), disabled: generating, style: btn({
+                        width: "100%",
+                        marginTop: 12,
+                        background: C.amber,
+                        color: "#241405",
+                        border: "none",
+                        fontSize: 14,
+                        fontWeight: 700,
+                        letterSpacing: 0.6,
+                        opacity: generating ? 0.7 : 1,
+                    }) }, generating ? "Building…" : "New puzzle")),
+            React.createElement("div", { style: {
+                    background: C.ink2,
+                    border: `1px solid ${C.line}`,
+                    borderRadius: 14,
+                    padding: 8,
+                    position: "relative",
+                } },
+                React.createElement("svg", { viewBox: VIEWBOX, width: "100%", style: { display: "block" }, role: "img", "aria-label": "Puzzle board" },
+                    triMarkers.map((t, k) => (React.createElement("polygon", { key: "t" + k, points: `${t.x.toFixed(3)},${t.apexY.toFixed(3)} ${(t.x - TRI_W).toFixed(3)},${t.baseY.toFixed(3)} ${(t.x + TRI_W).toFixed(3)},${t.baseY.toFixed(3)}`, fill: C.amber, opacity: 0.92 }))),
+                    cellRC.map((rc, i) => {
+                        const { x, y } = pos[i];
+                        const cell = board[i];
+                        if (!cell)
+                            return null;
+                        const isSel = selected === i;
+                        const isBad = conflicts.has(i);
+                        const isWrong = wrongFlash.has(i);
+                        const ghost = showSolution && puzzle && !cell.given && !cell.value ? puzzle.solution[i] : null;
+                        let fill = cell.given ? C.bone : C.paper;
+                        if (isWrong || isBad)
+                            fill = "#FBE0DE";
+                        let stroke = "rgba(15,17,22,0.35)";
+                        let sw = 0.05;
+                        if (isBad || isWrong) {
+                            stroke = C.red;
+                            sw = 0.14;
+                        }
+                        if (isSel) {
+                            stroke = C.cyan;
+                            sw = 0.16;
+                        }
+                        return (React.createElement("g", { key: i, onClick: () => selectCell(i), style: { cursor: cell.given ? "default" : "pointer" } },
+                            React.createElement("polygon", { points: hexPoints(x, y), fill: fill, stroke: stroke, strokeWidth: sw }),
+                            cell.value ? (React.createElement("text", { x: x, y: y, textAnchor: "middle", dominantBaseline: "central", fontSize: 1.02, fontFamily: numStack, fontWeight: 500, fill: isBad || isWrong ? C.red : cell.given ? "#1B1D24" : C.cyanDeep }, cell.value)) : ghost != null ? (React.createElement("text", { x: x, y: y, textAnchor: "middle", dominantBaseline: "central", fontSize: 1.02, fontFamily: numStack, fontStyle: "italic", fill: C.amber, opacity: 0.6 }, ghost)) : (cell.notes.map((nv) => {
+                                const col = (nv - 1) % 4, rw = Math.floor((nv - 1) / 4);
+                                const two = nv >= 10;
+                                return (React.createElement("text", { key: nv, x: x + (col - 1.5) * 0.35, y: y + (rw - 1) * 0.42, textAnchor: "middle", dominantBaseline: "central", fontSize: 0.32, fontFamily: numStack, fill: "#6e747f", textLength: two ? 0.3 : undefined, lengthAdjust: two ? "spacingAndGlyphs" : undefined }, nv));
+                            }))));
+                    })),
+                solved && (React.createElement("div", { style: {
+                        position: "absolute",
+                        inset: 8,
+                        borderRadius: 10,
+                        background: "rgba(20,22,27,0.78)",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 6,
+                        backdropFilter: "blur(2px)",
+                    } },
+                    React.createElement("div", { style: { color: C.amber2, fontSize: 22, fontWeight: 700, letterSpacing: 1 } }, "Solved"),
+                    React.createElement("div", { style: { color: C.muted, fontSize: 13 } }, "Every triangle and line checks out.")))),
+            React.createElement("div", { style: { minHeight: 22, margin: "10px 2px 4px", fontSize: 12.5 } }, message ? (React.createElement("span", { style: { color: message.t === "warn" ? C.red : message.t === "ok" ? C.amber2 : C.muted } }, message.x)) : (React.createElement("span", { style: { color: C.muted } },
+                filledCount,
+                "/",
+                N,
+                " filled \u00B7 ",
+                notesMode ? "Notes mode — tap to pencil in options" : selected != null && ((_a = board[selected]) === null || _a === void 0 ? void 0 : _a.given) ? "That cell is a clue" : "Tap a cell, then a number"))),
+            React.createElement("section", { style: {
+                    background: C.ink2,
+                    border: `1px solid ${C.line}`,
+                    borderRadius: 14,
+                    padding: 12,
+                } },
+                React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 7 } }, Array.from({ length: 12 }, (_, k) => k + 1).map((n) => {
+                    const active = selected != null &&
+                        board[selected] &&
+                        !board[selected].given &&
+                        (notesMode ? board[selected].notes.includes(n) : board[selected].value === n);
+                    return (React.createElement("button", { key: n, className: "sbtn", onClick: () => handleNum(n), style: btn({
+                            padding: "12px 0",
+                            fontFamily: numStack,
+                            fontSize: 16,
+                            background: active ? (notesMode ? "#2b3a3d" : C.cyanDeep) : C.ink3,
+                            borderColor: active ? C.cyan : C.line,
+                            color: active ? "#EAFBFE" : C.text,
+                        }) }, n));
+                })),
+                React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginTop: 7 } },
+                    React.createElement("button", { className: "sbtn", onClick: () => setNotesMode((m) => !m), style: btn({
+                            background: notesMode ? C.amber : C.ink3,
+                            color: notesMode ? "#241405" : C.text,
+                            border: notesMode ? "none" : `1px solid ${C.line}`,
+                            fontWeight: 700,
+                        }) },
+                        "Notes ",
+                        notesMode ? "on" : "off"),
+                    React.createElement("button", { className: "sbtn", onClick: () => { var _a; return selected != null && !((_a = board[selected]) === null || _a === void 0 ? void 0 : _a.given) && eraseCell(selected); }, style: btn() }, "Erase cell"))),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 7, marginTop: 10 } },
+                React.createElement("button", { className: "sbtn", onClick: checkBoard, style: btn({ fontSize: 12.5 }) }, "Check"),
+                React.createElement("button", { className: "sbtn", onClick: resetEntries, style: btn({ fontSize: 12.5 }) }, "Clear entries"),
+                React.createElement("button", { className: "sbtn", onClick: toggleSolution, style: btn({
+                        fontSize: 12.5,
+                        background: showSolution ? C.amber : C.ink3,
+                        color: showSolution ? "#241405" : C.text,
+                        border: showSolution ? "none" : `1px solid ${C.line}`,
+                        fontWeight: showSolution ? 700 : 600,
+                    }) }, showSolution ? "Hide answers" : "Reveal")),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginTop: 10 } },
+                React.createElement("button", { className: "sbtn", onClick: openExport, style: btn({ fontSize: 12.5 }) }, "Export puzzle"),
+                React.createElement("button", { className: "sbtn", onClick: openImport, style: btn({ fontSize: 12.5 }) }, "Import puzzle")),
+            ioMode && (React.createElement("section", { style: {
+                    background: C.ink2,
+                    border: `1px solid ${C.line}`,
+                    borderRadius: 14,
+                    padding: 12,
+                    marginTop: 10,
+                } },
+                React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 } },
+                    React.createElement("span", { style: { fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", color: C.muted } }, ioMode === "export" ? "Share code (includes your notes)" : "Paste a code"),
+                    React.createElement("button", { className: "sbtn", onClick: () => setIoMode(null), style: btn({ padding: "4px 9px", fontSize: 12, background: "transparent", border: `1px solid ${C.line}` }) }, "Close")),
+                React.createElement("textarea", { value: ioMode === "export" ? exportText : importText, onChange: (e) => ioMode === "import" && setImportText(e.target.value), readOnly: ioMode === "export", onFocus: (e) => ioMode === "export" && e.target.select(), spellCheck: false, placeholder: ioMode === "import" ? "Paste a Subaddo code here…" : "", rows: 3, style: {
+                        width: "100%",
+                        boxSizing: "border-box",
+                        resize: "vertical",
+                        background: C.ink,
+                        color: C.text,
+                        border: `1px solid ${C.line}`,
+                        borderRadius: 9,
+                        padding: 9,
+                        fontFamily: numStack,
+                        fontSize: 11,
+                        lineHeight: 1.4,
+                        wordBreak: "break-all",
+                    } }),
+                React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 8 } }, ioMode === "export" ? (React.createElement("button", { className: "sbtn", onClick: copyExport, style: btn({ flex: 1, background: C.amber, color: "#241405", border: "none", fontWeight: 700 }) }, "Copy code")) : (React.createElement("button", { className: "sbtn", onClick: loadImport, disabled: !importText.trim(), style: btn({
+                        flex: 1,
+                        background: importText.trim() ? C.amber : C.ink3,
+                        color: importText.trim() ? "#241405" : C.muted,
+                        border: importText.trim() ? "none" : `1px solid ${C.line}`,
+                        fontWeight: 700,
+                    }) }, "Load puzzle"))),
+                ioMsg && (React.createElement("div", { style: { marginTop: 8, fontSize: 12, color: ioMsg.t === "warn" ? C.red : C.amber2 } }, ioMsg.x)))),
+            React.createElement("p", { style: { color: "#5b626e", fontSize: 11, textAlign: "center", marginTop: 18, lineHeight: 1.5 } },
+                "Clues are the bone-colored locked cells. Your entries show in teal.",
+                React.createElement("br", null),
+                "Keyboard: type 1\u201312, Backspace clears, N toggles notes, arrows move."))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+})();
+  </script>
+
+  <script>
+    // Hide splash once React has rendered at least one frame
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const s = document.getElementById('splash');
+      if (s) { s.style.opacity = '0'; setTimeout(() => s.remove(), 320); }
+    }));
+
+    // Register service worker
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
